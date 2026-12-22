@@ -7,25 +7,29 @@ from src.model import get_model
 from src.utils.output_utils import prepare_output
 from src.args import get_parser
 import os
-from werkzeug.utils import secure_filename
-import base64
-from io import BytesIO
 import requests
-from flask_cors import CORS 
+from flask_cors import CORS
 
 app = Flask(__name__)
-CORS(app) 
+cors_origins = [
+    origin.strip()
+    for origin in os.environ.get('CORS_ALLOWED_ORIGINS', '').split(',')
+    if origin.strip()
+]
+CORS(app, origins=cors_origins)
+app.config['MAX_CONTENT_LENGTH'] = 10 * 1024 * 1024
 
 MODEL_URL = "https://dl.fbaipublicfiles.com/inversecooking/modelbest.ckpt"
 MODEL_PATH = "data/modelbest.ckpt"
+GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent"
 
 def download_model():
     if not os.path.exists(MODEL_PATH):
-        print("Downloading model...")
-        response = requests.get(MODEL_URL)
+        os.makedirs(os.path.dirname(MODEL_PATH), exist_ok=True)
+        response = requests.get(MODEL_URL, timeout=120)
+        response.raise_for_status()
         with open(MODEL_PATH, "wb") as f:
             f.write(response.content)
-        print("Model downloaded.")
 # Initialize model and vocabularies once when the server starts
 data_dir = os.path.join('./', 'data')
 
@@ -59,8 +63,6 @@ transform = transforms.Compose(transf_list_batch)
 
 @app.route('/predict', methods=['POST'])
 def predict():
-    print("Received predict request")  # Add this
-    app.logger.info("Processing image request")  # Add this
     if 'file' not in request.files:
         return jsonify({'error': 'No file uploaded'}), 400
     
@@ -89,11 +91,6 @@ def predict():
                 'reason': valid['reason']
             }), 400
 
-        # Convert image to base64 for response
-        buffered = BytesIO()
-        image.save(buffered, format="JPEG")
-        img_str = base64.b64encode(buffered.getvalue()).decode('utf-8')
-
         response = {
             'title': outs['title'],
             'ingredients': outs['ingrs'],
@@ -103,12 +100,57 @@ def predict():
 
         return jsonify(response)
 
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
+    except Exception:
+        app.logger.exception('Recipe inference request failed')
+        return jsonify({'error': 'The image could not be processed.'}), 500
 
 @app.route('/health', methods=['GET'])
 def health_check():
     return jsonify({'status': 'healthy'})
+
+@app.route('/chat', methods=['POST'])
+def chat():
+    data = request.get_json(silent=True)
+    message = data.get('message') if isinstance(data, dict) else None
+    if not isinstance(message, str) or not message.strip():
+        return jsonify({'error': 'A message is required.'}), 400
+    message = message.strip()
+    if len(message) > 4000:
+        return jsonify({'error': 'Messages must be 4,000 characters or fewer.'}), 400
+
+    api_key = os.environ.get('GEMINI_API_KEY')
+    if not api_key:
+        return jsonify({'error': 'The cooking assistant is not configured on this server.'}), 503
+
+    prompt = (
+        'You are a helpful recipe assistant. Answer practical questions about '
+        'cooking, recipes, and ingredients. If the question is unrelated to '
+        'food or cooking, politely redirect the user. User question: ' + message
+    )
+    try:
+        response = requests.post(
+            GEMINI_API_URL,
+            params={'key': api_key},
+            json={
+                'contents': [{'parts': [{'text': prompt}]}],
+                'generationConfig': {
+                    'temperature': 0.7,
+                    'maxOutputTokens': 1024,
+                },
+            },
+            timeout=30,
+        )
+        response.raise_for_status()
+        result = response.json()
+        text = result['candidates'][0]['content']['parts'][0]['text']
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError('The provider returned an empty response.')
+        return jsonify({'response': text})
+    except (requests.RequestException, KeyError, IndexError, ValueError) as error:
+        app.logger.warning(
+            'Cooking assistant request failed (%s)', type(error).__name__
+        )
+        return jsonify({'error': 'The cooking assistant is unavailable right now.'}), 502
 
 if __name__ == '__main__':
     from waitress import serve
