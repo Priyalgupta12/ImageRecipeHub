@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class GeminiChatScreen extends StatefulWidget {
   const GeminiChatScreen({Key? key}) : super(key: key);
@@ -19,10 +20,6 @@ class _GeminiChatScreenState extends State<GeminiChatScreen> with SingleTickerPr
   late Animation<double> _fadeAnimation;
   bool _isLoading = false;
   bool _isKeyboardVisible = false;
-
-  // Replace with your Gemini API key
-  static const String apiKey = 'add_your_api_key_here';
-  static const String apiUrl = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent';
 
   @override
   void initState() {
@@ -64,77 +61,37 @@ class _GeminiChatScreenState extends State<GeminiChatScreen> with SingleTickerPr
 
   Future<String> _generateResponse(String prompt) async {
     try {
+      final prefs = await SharedPreferences.getInstance();
+      final backendUrl = prefs.getString('backend_url')?.trim();
+      if (backendUrl == null || backendUrl.isEmpty) {
+        return 'Set your recipe backend URL in Profile before using the cooking assistant.';
+      }
+
       final response = await http.post(
-        Uri.parse('$apiUrl?key=$apiKey'),
+        Uri.parse('${backendUrl.replaceFirst(RegExp(r'/+$'), '')}/chat'),
         headers: {
           'Content-Type': 'application/json',
         },
-        body: jsonEncode({
-          'contents': [
-            {
-              'parts': [
-                {
-                  'text': 'You are a helpful recipe assistant. Answer questions about cooking, recipes, and ingredients. '
-                          'Be concise and practical. If the question is not about food or cooking, politely decline to answer. '
-                          'Here is the user question: $prompt'
-                }
-              ]
-            }
-          ],
-          'generationConfig': {
-            'temperature': 0.7,
-            'topK': 40,
-            'topP': 0.95,
-            'maxOutputTokens': 1024,
-          },
-          'safetySettings': [
-            {
-              'category': 'HARM_CATEGORY_HARASSMENT',
-              'threshold': 'BLOCK_MEDIUM_AND_ABOVE'
-            },
-            {
-              'category': 'HARM_CATEGORY_HATE_SPEECH',
-              'threshold': 'BLOCK_MEDIUM_AND_ABOVE'
-            },
-            {
-              'category': 'HARM_CATEGORY_SEXUALLY_EXPLICIT',
-              'threshold': 'BLOCK_MEDIUM_AND_ABOVE'
-            },
-            {
-              'category': 'HARM_CATEGORY_DANGEROUS_CONTENT',
-              'threshold': 'BLOCK_MEDIUM_AND_ABOVE'
-            }
-          ]
-        }),
-      );
+        body: jsonEncode({'message': prompt}),
+      ).timeout(const Duration(seconds: 45));
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
-        if (data['candidates'] != null && 
-            data['candidates'].isNotEmpty && 
-            data['candidates'][0]['content'] != null &&
-            data['candidates'][0]['content']['parts'] != null &&
-            data['candidates'][0]['content']['parts'].isNotEmpty) {
-          return data['candidates'][0]['content']['parts'][0]['text'] ?? 
-                 'Sorry, I couldn\'t generate a response. Please try again.';
-        } else {
-          print('Invalid response format: ${response.body}');
-          return 'Error: Invalid response format from API';
+        if (data is Map<String, dynamic> &&
+            data['response'] is String &&
+            (data['response'] as String).isNotEmpty) {
+          return data['response'] as String;
         }
-      } else {
-        print('API Error: ${response.statusCode}');
-        print('Response body: ${response.body}');
-        if (response.statusCode == 404) {
-          return 'Error: API endpoint not found. Please check your internet connection and try again.';
-        } else if (response.statusCode == 403) {
-          return 'Error: Invalid API key. Please check your API key and try again.';
-        } else {
-          return 'Error: ${response.statusCode}. Please try again later.';
-        }
+        return 'The cooking assistant returned an unreadable response. Please try again.';
       }
+
+      final errorBody = jsonDecode(response.body);
+      if (errorBody is Map<String, dynamic> && errorBody['error'] is String) {
+        return errorBody['error'] as String;
+      }
+      return 'The cooking assistant is unavailable right now. Please try again later.';
     } catch (e) {
-      print('Error: $e');
-      return 'Error: $e. Please check your internet connection and try again.';
+      return 'Could not reach the cooking assistant. Check your connection and backend URL, then try again.';
     }
   }
 
@@ -155,7 +112,7 @@ class _GeminiChatScreenState extends State<GeminiChatScreen> with SingleTickerPr
 
     try {
       final response = await _generateResponse(userMessage);
-      
+      if (!mounted) return;
       setState(() {
         _messages.add(ChatMessage(
           text: response,
@@ -165,6 +122,7 @@ class _GeminiChatScreenState extends State<GeminiChatScreen> with SingleTickerPr
         _isLoading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _messages.add(ChatMessage(
           text: 'Error: $e',

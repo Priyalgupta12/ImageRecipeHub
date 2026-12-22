@@ -20,6 +20,7 @@ class _UserPageState extends State<UserPage> {
 
   Future<void> _loadBackendUrl() async {
     final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
     setState(() {
       _backendUrl = prefs.getString('backend_url');
     });
@@ -27,7 +28,7 @@ class _UserPageState extends State<UserPage> {
 
   void _showBackendUrlDialog() {
     final controller = TextEditingController(text: _backendUrl ?? '');
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text('Set Backend URL'),
@@ -49,21 +50,49 @@ class _UserPageState extends State<UserPage> {
           ),
           TextButton(
             onPressed: () async {
+              final backendUrl = controller.text.trim();
+              if (backendUrl.isNotEmpty) {
+                final uri = Uri.tryParse(backendUrl);
+                if (uri == null ||
+                    !uri.hasAuthority ||
+                    (uri.scheme != 'https' && uri.scheme != 'http')) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Enter a valid HTTP or HTTPS URL.'),
+                    ),
+                  );
+                  return;
+                }
+              }
+
               final prefs = await SharedPreferences.getInstance();
-              await prefs.setString('backend_url', controller.text);
+              final normalizedUrl =
+                  backendUrl.replaceFirst(RegExp(r'/+$'), '');
+              if (backendUrl.isEmpty) {
+                await prefs.remove('backend_url');
+              } else {
+                await prefs.setString('backend_url', normalizedUrl);
+              }
+              if (!mounted) return;
               setState(() {
-                _backendUrl = controller.text;
+                _backendUrl = backendUrl.isEmpty ? null : normalizedUrl;
               });
               Navigator.pop(context);
               ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('Backend URL saved!')),
+                SnackBar(
+                  content: Text(
+                    backendUrl.isEmpty
+                        ? 'Backend URL removed.'
+                        : 'Backend URL saved.',
+                  ),
+                ),
               );
             },
             child: Text('Save'),
           ),
         ],
       ),
-    );
+    ).whenComplete(controller.dispose);
   }
 
   @override

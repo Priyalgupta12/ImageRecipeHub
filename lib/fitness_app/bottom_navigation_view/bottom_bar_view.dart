@@ -74,7 +74,8 @@ class _BottomBarViewState extends State<BottomBarView>
   }
 
   // Method to process the captured image
-  Future<void> _processImageCapture(BuildContext context, ImageSource source) async {
+  Future<void> _processImageCapture(
+      BuildContext context, ImageSource source) async {
     File? imageFile;
 
     if (source == ImageSource.camera) {
@@ -91,28 +92,36 @@ class _BottomBarViewState extends State<BottomBarView>
 
     // Check if imageFile is not null before proceeding
     if (imageFile != null) {
-      // Show loading screen
+      final selectedImageFile = imageFile;
       Navigator.push(
         context,
         MaterialPageRoute(builder: (context) => LoadingScreen()),
       );
 
-      // Process the image with our model
-      final recipeGenerator = RecipeGenerator();
-      // Using non-null assertion operator here since we've already checked it's not null
-      final recipes = await recipeGenerator.generateRecipesFromImage(imageFile);
-
-      // Navigate to the recipe details screen with non-null imageFile
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (context) => RecipeDetailsScreen(
-            recipes: recipes,
-            // Use non-null assertion operator (!) since we know imageFile is not null here
-            imageFile: imageFile!,  // Using non-null assertion here
+      try {
+        final recipes =
+            await RecipeGenerator().generateRecipesFromImage(selectedImageFile);
+        if (!mounted) return;
+        Navigator.pop(context);
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => RecipeDetailsScreen(
+              recipes: recipes,
+              imageFile: selectedImageFile,
+            ),
           ),
-        ),
-      );
+        );
+      } catch (error) {
+        if (!mounted) return;
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not generate a recipe: $error'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
     }
   }
 

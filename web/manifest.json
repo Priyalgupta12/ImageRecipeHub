@@ -1,11 +1,11 @@
 {
-    "name": "best_flutter_ui_templates",
-    "short_name": "best_flutter_ui_templates",
+    "name": "RecipeHub",
+    "short_name": "RecipeHub",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#FFF8F0",
+    "theme_color": "#E87532",
+    "description": "Turn food photos into recipes, save favorites, and plan what to cook.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

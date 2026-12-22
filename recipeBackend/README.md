@@ -1,53 +1,40 @@
-# RecipeHub Backend 🚀
+# RecipeHub backend
 
-**Quick deployment guide for the RecipeHub AI model backend on Google Colab**
+This Flask service provides image-to-recipe inference and a server-side Gemini proxy. It is not self-contained: the Inverse Cooking vocabularies and a compatible model checkpoint are required, and the checkpoint is downloaded from the upstream URL in `flaskapp.py` on first startup.
 
-## 📋 Quick Setup
+## Required files
 
-### 1. Upload Files to Colab
-- Upload the notebook to Google Colab
-- Create a `data/` folder in your Colab environment
-- Upload your `.pkl` vocabulary files to the `data/` folder
+Place the vocabulary files at:
 
-### 2. File Structure
+```text
+recipeBackend/data/ingr_vocab.pkl
+recipeBackend/data/instr_vocab.pkl
 ```
 
-├── data/
-│   ├── ingredient_vocab.pkl
-│   ├── instruction_vocab.pkl
-│   └── model_weights.pkl
-└── rest of the files
+The server downloads `modelbest.ckpt` into that directory. Vocabulary files and trained model artifacts are not included in this repository. Only use trusted pickle files and verify that the model and vocabulary licenses permit your intended commercial use.
+
+## Local setup
+
+Use Python 3.8+ in an isolated virtual environment:
+
+```sh
+cd recipeBackend
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python flaskapp.py
 ```
 
-### 3. Run the Notebook
-1. Execute all cells in the notebook
-2. The Flask server will start automatically
-3. Note the Cloudflare tunnel URL from the output
+The API listens on port `8000`. Configure the app with that service's reachable base URL from **Profile → Backend URL**. A local emulator or device may need a host address other than `localhost`.
 
-## 🔧 Required Files
+To enable the cooking assistant, set `GEMINI_API_KEY` in the server environment before startup. The key must remain server-side; do not add it to Flutter code or commit it to the repository.
 
-Make sure you have these `.pkl` files in your `data/` folder:
-- **Ingredient vocabulary**: Maps ingredient IDs to names
-- **Instruction vocabulary**: Maps instruction tokens to text
+## API
 
-## 🌐 API Endpoints
+- `POST /predict` — multipart form field `file` containing an image; returns `status`, `title`, `ingredients`, and `instructions`.
+- `POST /chat` — JSON body `{"message":"..."}`; returns `{"response":"..."}`.
+- `GET /health` — process health check.
 
-Once running, your backend will expose:
-- `POST /predict` - Image to recipe generation
-- `GET /health` - Health check
+## Production requirements
 
-## ⚡ Features
-- **GPU Acceleration**: Automatic GPU detection in Colab
-- **Secure Hosting**: HTTPS endpoints via Cloudflare tunneling
-- **Real-time Processing**: Fast inference with optimized model loading
-
-## 🚨 Important Notes
-- Keep your Colab session active to maintain the API
-- The tunnel URL changes each time you restart
-- Free Colab has usage limits - consider Colab Pro for production use
-
-## 🔗 Usage
-Copy the generated tunnel URL and use it as your backend endpoint in the frontend application.
-
----
-**Ready to serve recipes in minutes! 🍳**
+The sample server has no user authentication, subscription entitlement checks, or request quotas. Do not expose it directly to the public internet as a paid service. Set `CORS_ALLOWED_ORIGINS` to a comma-separated allowlist for browser clients, and put the service behind a production API gateway or reverse proxy with HTTPS, authentication, rate limiting, image-size controls, observability, and budget alerts. Add a readiness check that verifies model artifacts and inference health before routing traffic.
